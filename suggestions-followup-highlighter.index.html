@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Workplace English: Highlight & Drag Builder</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <!-- Confetti Library for gamification -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            background-color: #ffffff;
+            color: #000000;
+        }
+        
+        /* Highlighting Colors */
+        .hl-yellow { background-color: #fef08a !important; color: #000 !important; border-color: #000 !important; }
+        .hl-orange { background-color: #fed7aa !important; color: #000 !important; border-color: #000 !important; }
+        .hl-blue { background-color: #bfdbfe !important; color: #000 !important; border-color: #000 !important; }
+        .hl-green { background-color: #bbf7d0 !important; color: #000 !important; border-color: #000 !important; }
+
+        /* Colored Drop Zones (Cognitive Load Management) */
+        .zone-y { background-color: #fef9c3; border-color: #ca8a04; }
+        .zone-y.drop-zone-active { background-color: #fde047; border-style: solid; }
+        
+        .zone-o { background-color: #ffedd5; border-color: #ea580c; }
+        .zone-o.drop-zone-active { background-color: #fdba74; border-style: solid; }
+        
+        .zone-b { background-color: #eff6ff; border-color: #2563eb; }
+        .zone-b.drop-zone-active { background-color: #93c5fd; border-style: solid; }
+        
+        .zone-g { background-color: #dcfce7; border-color: #16a34a; }
+        .zone-g.drop-zone-active { background-color: #86efac; border-style: solid; }
+
+        /* Word Spans in Text */
+        .word-span {
+            padding: 0.1rem 0.2rem;
+            border-radius: 0.2rem;
+            cursor: pointer;
+            transition: background-color 0.1s, color 0.1s;
+            border: 1px solid transparent;
+        }
+        .word-span:hover {
+            border-color: #999;
+        }
+
+        /* Note Blocks */
+        .note-block {
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+        .note-block:hover {
+            transform: translateY(-2px);
+            box-shadow: 2px 2px 0px 0px rgba(0,0,0,0.5);
+        }
+        .error-shake {
+            animation: shake 0.3s cubic-bezier(.36,.07,.19,.97) both;
+            border-color: #ef4444 !important;
+            background-color: #fef2f2 !important;
+            color: #991b1b !important;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        /* Drag and Drop UI */
+        .draggable-pill {
+            cursor: grab;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+        .draggable-pill:active { cursor: grabbing; }
+        
+        .drop-zone {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 2.5rem;
+            min-width: 10rem;
+            border-width: 2px;
+            border-style: dashed;
+            vertical-align: middle;
+            margin: 0.2rem 0.4rem;
+            border-radius: 0.25rem;
+            transition: background-color 0.2s;
+            padding: 0 0.5rem;
+        }
+        
+        /* Selected Pill for Click-to-Move fallback */
+        .pill-selected {
+            outline: 3px solid #000;
+            outline-offset: 2px;
+            transform: scale(1.05);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+        }
+
+        /* Draft Toggles */
+        .draft-toggle {
+            font-weight: bold;
+            border: 2px solid #000;
+            background-color: #f3f4f6;
+            padding: 0.1rem 0.4rem;
+            margin: 0 0.25rem;
+            cursor: pointer;
+            border-radius: 0.25rem;
+            text-align: center;
+            transition: background-color 0.2s;
+            appearance: none;
+            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 0.5rem center;
+            background-size: 1em;
+            padding-right: 2rem;
+        }
+        .draft-toggle:focus {
+            outline: 2px solid #666;
+            outline-offset: 2px;
+            background-color: #e5e7eb;
+        }
+
+        #success-banner {
+            display: none;
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="min-h-screen pb-12 font-sans selection:bg-gray-300">
+
+    <!-- Custom Hint & Success Toast (Pop-up) -->
+    <div id="hint-toast" class="fixed top-6 left-1/2 transform -translate-x-1/2 z-[100] transition-all duration-300 opacity-0 translate-y-[-20px] pointer-events-none w-11/12 md:w-auto">
+        <div id="hint-content" class="bg-white border-4 p-4 md:p-5 rounded-xl shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] max-w-lg w-full text-base md:text-lg leading-relaxed">
+            <!-- Content gets injected here via JS -->
+        </div>
+    </div>
+
+    <!-- Header (Black and White) -->
+    <header class="bg-black text-white p-5 border-b-4 border-gray-400 shadow-md">
+        <div class="max-w-5xl mx-auto flex items-center justify-between">
+            <div>
+                <h1 class="text-2xl font-bold tracking-wide"><i class="fas fa-hammer mr-2"></i>Email Builder <span class="text-gray-300 text-lg ml-2 font-normal">職埸電郵寫作訓練</span></h1>
+                <p class="text-sm mt-1 text-gray-400">VEN3302 / VEN3602</p>
+            </div>
+            <div class="hidden md:block text-right">
+                <p class="text-sm font-bold uppercase tracking-wider">Role: Project Coordinator</p>
+                <p class="text-xs text-gray-300">Professional Training Institute</p>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto p-4 md:p-6 mt-4">
+        
+        <!-- Step-by-Step Guide in Chinese -->
+        <div class="border-2 border-black bg-white p-5 rounded shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] mb-6">
+            <h2 class="text-xl font-bold mb-4 uppercase tracking-wider border-b-2 border-black pb-2"><i class="fas fa-list-ol mr-2"></i>如何完成練習 (Step-by-Step Guide)</h2>
+            <div class="space-y-4 text-lg font-bold">
+                <p><span class="bg-black text-white px-3 py-1 rounded mr-3">1</span><strong class="bg-gray-200 px-1 border border-gray-400">選擇螢光筆：</strong> 點擊黃色、橙色、藍色或綠色的螢光筆按鈕。</p>
+                <p><span class="bg-black text-white px-3 py-1 rounded mr-3">2</span><strong class="bg-gray-200 px-1 border border-gray-400">標記重點字眼：</strong> 
+                    <br><span class="ml-12 text-base font-normal inline-block mt-2">➔ <strong>Paragraph 3</strong>：逐字點擊以標記「重點 1」(黃色) 及「重點 2」(藍色)。若點錯，系統會提水！</span>
+                    <br><span class="ml-12 text-base font-normal inline-block mt-1">➔ <strong>Suggestion 及 Follow-up Notes</strong>：選對顏色後，直接點擊整個方塊。</span>
+                </p>
+                <p><span class="bg-black text-white px-3 py-1 rounded mr-3">3</span><strong class="bg-gray-200 px-1 border border-gray-400">組合電郵草稿：</strong> 將下方出現的字詞方塊 (Pills)，拖落對應顏色嘅虛線框內。系統會自動幫你加上正確嘅 a/an/the/and！</p>
+                <p><span class="bg-black text-white px-3 py-1 rounded mr-3">4</span><strong class="bg-gray-200 px-1 border border-gray-400">選擇文法：</strong> 點擊下拉式選單 (it/they, is/are/can 等)，若唔識揀，系統會有提示！</p>
+            </div>
+        </div>
+
+        <!-- App Container -->
+        <div id="app" class="space-y-6">
+            <!-- Rendered by JS -->
+        </div>
+
+    </main>
+
+    <script>
+        // Database of 20 Scenarios
+        const questions = [
+            {
+                id: 1, title: "Scenario 1: Installation (安裝安排)",
+                para3: "During our last meeting, we discussed the timeline for the installation . Could you please let us know your decision ? Additionally, we would be grateful if your team could confirm the technical requirements for the boards .",
+                suggestion: { display: "summer holiday - avoid disturbance + provide enough time for testing", chunks: ["summer holiday", "avoid disturbance", "provide enough time for testing"] },
+                followup: { display: "IT Dept --> provide guidelines on software setup", chunks: ["IT Dept", "provide guidelines on software setup"] },
+                correct: { f1: "thetimelinefortheinstallation", f1_raw: "the timeline for the installation", s1: "thesummerholiday", s2_a: "avoiddisturbance", s2_b: "provideenoughtimefortesting", f2: "confirmthetechnicalrequirementsfortheboards", f2_raw: "confirm the technical requirements for the boards", fu1: "theitdepartment", fu2: "provideguidelinesonsoftwaresetup", pronoun: "it", verb: "can", prep: "to", autofix: {s1: "the summer holiday", fu1: "the IT Department"} }
+            },
+            {
+                id: 2, title: "Scenario 2: Product Demonstration (產品示範)",
+                para3: "As discussed previously, you would like to decide on the format of the product demonstration . Would you please let us know your decision ? May I also request you to provide a detailed explanation of the warranty terms ?",
+                suggestion: { display: "on-site demonstration - practical + highly engaging for teachers", chunks: ["on-site demonstration", "practical", "highly engaging for teachers"] },
+                followup: { display: "Procurement Officer --> budget report by next Monday", chunks: ["Procurement Officer", "budget report by next Monday"] },
+                correct: { f1: "theformatoftheproductdemonstration", f1_raw: "the format of the product demonstration", s1: "anonsitedemonstration", s2_a: "practical", s2_b: "highlyengagingforteachers", f2: "provideadetailedexplanationofthewarrantyterms", f2_raw: "provide a detailed explanation of the warranty terms", fu1: "theprocurementofficer", fu2: "abudgetreportbynextmonday", pronoun: "it", verb: "is", prep: "for", autofix: {s1: "an on-site demonstration", fu1: "the Procurement Officer", fu2: "a budget report by next Monday"} }
+            },
+            {
+                id: 3, title: "Scenario 3: Board Selection (白板選擇)",
+                para3: "As discussed in the first meeting, you would like to choose the brand of the interactive boards . Could you please let us know your decision ? Grateful if you could double-check the lifespan of the conventional whiteboards as well .",
+                suggestion: { display: "conventional whiteboards - durable + cost-effective", chunks: ["conventional whiteboards", "durable", "cost-effective"] },
+                followup: { display: "Admin Dept --> discussion on maintenance plan", chunks: ["Admin Dept", "discussion on maintenance plan"] },
+                correct: { f1: "thebrandoftheinteractiveboards", f1_raw: "the brand of the interactive boards", s1: "conventionalwhiteboards", s2_a: "durable", s2_b: "costeffective", f2: "doublecheckthelifespanoftheconventionalwhiteboardsaswell", f2_raw: "double-check the lifespan of the conventional whiteboards as well", fu1: "theadmindepartment", fu2: "adiscussiononmaintenanceplan", pronoun: "they", verb: "are", prep: "for", autofix: {fu1: "the Admin Department", fu2: "a discussion on maintenance plan"} }
+            },
+            {
+                id: 4, title: "Scenario 4: Teacher Training (教師培訓)",
+                para3: "During our initial meeting, we discussed the arrangement for teacher training . Would you please confirm with us your decision ? Additionally, we would be grateful if your company could provide the multimedia guidelines for our staff .",
+                suggestion: { display: "interactive boards - multimedia functions + better engagement", chunks: ["interactive boards", "multimedia functions", "better engagement"] },
+                followup: { display: "HR Dept --> confirm name list of participating teachers", chunks: ["HR Dept", "confirm name list of participating teachers"] },
+                correct: { f1: "thearrangementforteachertraining", f1_raw: "the arrangement for teacher training", s1: "interactiveboards", s2_a: "multimediafunctions", s2_b: "betterengagement", f2: "providethemultimediaguidelinesforourstaff", f2_raw: "provide the multimedia guidelines for our staff", fu1: "thehrdepartment", fu2: "confirmthenamelistofparticipatingteachers", pronoun: "they", verb: "can provide", prep: "to", autofix: {fu1: "the HR Department", fu2: "confirm the name list of participating teachers"} }
+            },
+            {
+                id: 5, title: "Scenario 5: Delivery Schedule (送貨安排)",
+                para3: "During our first meeting, we discussed the delivery schedule for the new writing boards . Could you let us know your decision ? In addition, we would greatly appreciate it if you could settle the initial deposit soon .",
+                suggestion: { display: "early August - ensure quick delivery + facilitate new semester preparation", chunks: ["early August", "ensure quick delivery", "facilitate new semester preparation"] },
+                followup: { display: "Finance Dept --> issue cheque for deposit", chunks: ["Finance Dept", "issue cheque for deposit"] },
+                correct: { f1: "thedeliveryscheduleforthenewwritingboards", f1_raw: "the delivery schedule for the new writing boards", s1: "earlyaugust", s2_a: "ensurequickdelivery", s2_b: "facilitatenewsemesterpreparation", f2: "settletheinitialdepositsoon", f2_raw: "settle the initial deposit soon", fu1: "thefinancedepartment", fu2: "issueachequefordeposit", pronoun: "it", verb: "can", prep: "to", autofix: {fu1: "the Finance Department", fu2: "issue a cheque for deposit"} }
+            },
+            {
+                id: 6, title: "Scenario 6: Supplementary Workshop (補充工作坊)",
+                para3: "In our previous chat, we considered the format of the supplementary workshop . Could you let us know your preference ? We would appreciate it if you could send the meeting link to all attendees .",
+                suggestion: { display: "online training - flexible + easy to access", chunks: ["online training", "flexible", "easy to access"] },
+                followup: { display: "Training Officer --> test system requirements", chunks: ["Training Officer", "test system requirements"] },
+                correct: { f1: "theformatofthesupplementaryworkshop", f1_raw: "the format of the supplementary workshop", s1: "onlinetraining", s2_a: "flexible", s2_b: "easytoaccess", f2: "sendthemeetinglinktoallattendees", f2_raw: "send the meeting link to all attendees", fu1: "thetrainingofficer", fu2: "testthesystemrequirements", pronoun: "it", verb: "is", prep: "to", autofix: {fu1: "the Training Officer", fu2: "test the system requirements"} }
+            },
+            {
+                id: 7, title: "Scenario 7: Preferred Brands (品牌偏好)",
+                para3: "During the tour, we evaluated the quality of the selected brands . Could you please let us know your decision ? We would be grateful if your team could double-check the system compatibility with our computers .",
+                suggestion: { display: "TechVision boards - high reliability + excellent technical support", chunks: ["TechVision boards", "high reliability", "excellent technical support"] },
+                followup: { display: "IT Dept --> review software licensing", chunks: ["IT Dept", "review software licensing"] },
+                correct: { f1: "thequalityoftheselectedbrands", f1_raw: "the quality of the selected brands", s1: "techvisionboards", s2_a: "highreliability", s2_b: "excellenttechnicalsupport", f2: "doublecheckthesystemcompatibilitywithourcomputers", f2_raw: "double-check the system compatibility with our computers", fu1: "theitdepartment", fu2: "reviewsoftwarelicensing", pronoun: "they", verb: "can provide", prep: "to", autofix: {fu1: "the IT Department"} }
+            },
+            {
+                id: 8, title: "Scenario 8: Stationery Supply (文具供應)",
+                para3: "As discussed, we need to finalize the budget for the classroom accessories . Would you please let us know your decision ? Also, I request you to order new stock by the end of this week .",
+                suggestion: { display: "traditional markers - cheap + commonly available", chunks: ["traditional markers", "cheap", "commonly available"] },
+                followup: { display: "Purchasing Dept --> updated quotation list", chunks: ["Purchasing Dept", "updated quotation list"] },
+                correct: { f1: "thebudgetfortheclassroomaccessories", f1_raw: "the budget for the classroom accessories", s1: "traditionalmarkers", s2_a: "cheap", s2_b: "commonlyavailable", f2: "ordernewstockbytheendofthisweek", f2_raw: "order new stock by the end of this week", fu1: "thepurchasingdepartment", fu2: "anupdatedquotationlist", pronoun: "they", verb: "are", prep: "for", autofix: {fu1: "the Purchasing Department", fu2: "an updated quotation list"} }
+            },
+            {
+                id: 9, title: "Scenario 9: Installation Timing (安裝時間)",
+                para3: "At our initial meeting, we discussed the schedule for the technician visits . Please let us know your decision . We would appreciate it if you could approve overtime work for the security guards .",
+                suggestion: { display: "after-school hours - minimise interruption + speed up installation process", chunks: ["after-school hours", "minimise interruption", "speed up installation process"] },
+                followup: { display: "School Principal --> confirm access rights", chunks: ["School Principal", "confirm access rights"] },
+                correct: { f1: "thescheduleforthetechnicianvisits", f1_raw: "the schedule for the technician visits", s1: "afterschoolhours", s2_a: "minimiseinterruption", s2_b: "speedupinstallationprocess", f2: "approveovertimeworkforthesecurityguards", f2_raw: "approve overtime work for the security guards", fu1: "theschoolprincipal", fu2: "confirmaccessrights", pronoun: "they", verb: "can", prep: "to", autofix: {fu1: "the School Principal"} }
+            },
+            {
+                id: 10, title: "Scenario 10: Warranty Policy (保養政策)",
+                para3: "We recently reviewed the details of the service packages . Could you let us know your decision ? I would be grateful if you could review the compensation terms thoroughly .",
+                suggestion: { display: "extended warranty - useful + essential for long-term use", chunks: ["extended warranty", "useful", "essential for long-term use"] },
+                followup: { display: "Finance Dept --> sign official agreement", chunks: ["Finance Dept", "sign official agreement"] },
+                correct: { f1: "thedetailsoftheservicepackages", f1_raw: "the details of the service packages", s1: "anextendedwarranty", s2_a: "useful", s2_b: "essentialforlongtermuse", f2: "reviewthecompensationtermsthoroughly", f2_raw: "review the compensation terms thoroughly", fu1: "thefinancedepartment", fu2: "signtheofficialagreement", pronoun: "it", verb: "is", prep: "to", autofix: {s1: "an extended warranty", fu1: "the Finance Department", fu2: "sign the official agreement"} }
+            },
+            {
+                id: 11, title: "Scenario 11: Software Choice (軟件選擇)",
+                para3: "During yesterday's briefing, we discussed the choice of operating software . Please let us know your decision . In addition, we request you to test the network connection in all rooms .",
+                suggestion: { display: "cloud-based software - automatic updates + better security", chunks: ["cloud-based software", "automatic updates", "better security"] },
+                followup: { display: "IT Manager --> setup guide", chunks: ["IT Manager", "setup guide"] },
+                correct: { f1: "thechoiceofoperatingsoftware", f1_raw: "the choice of operating software", s1: "cloudbasedsoftware", s2_a: "automaticupdates", s2_b: "bettersecurity", f2: "testthenetworkconnectioninallrooms", f2_raw: "test the network connection in all rooms", fu1: "theitmanager", fu2: "thesetupguide", pronoun: "it", verb: "can provide", prep: "for", autofix: {fu1: "the IT Manager", fu2: "the setup guide"} }
+            },
+            {
+                id: 12, title: "Scenario 12: Teaching Materials (教材準備)",
+                para3: "Last week, we discussed the materials for the new curriculum . Could you please confirm your decision ? We would appreciate it if you could update the lesson plans to match the new boards .",
+                suggestion: { display: "multimedia lessons - attractive + suitable for young learners", chunks: ["multimedia lessons", "attractive", "suitable for young learners"] },
+                followup: { display: "Teaching Dept --> brief curriculum overview", chunks: ["Teaching Dept", "brief curriculum overview"] },
+                correct: { f1: "thematerialsforthenewcurriculum", f1_raw: "the materials for the new curriculum", s1: "multimedialessons", s2_a: "attractive", s2_b: "suitableforyounglearners", f2: "updatethelessonplanstomatchthenewboards", f2_raw: "update the lesson plans to match the new boards", fu1: "theteachingdepartment", fu2: "abriefcurriculumoverview", pronoun: "they", verb: "are", prep: "for", autofix: {fu1: "the Teaching Department", fu2: "a brief curriculum overview"} }
+            },
+            {
+                id: 13, title: "Scenario 13: Order Quantity (訂購數量)",
+                para3: "We previously analysed the estimates for the total quantity needed . Please let us know your decision . We would be grateful if you could sign the official contract immediately .",
+                suggestion: { display: "bulk purchase - save budget + reduce delivery frequency", chunks: ["bulk purchase", "save budget", "reduce delivery frequency"] },
+                followup: { display: "Procurement Dept --> contact supplier", chunks: ["Procurement Dept", "contact supplier"] },
+                correct: { f1: "theestimatesforthetotalquantityneeded", f1_raw: "the estimates for the total quantity needed", s1: "abulkpurchase", s2_a: "savebudget", s2_b: "reducedeliveryfrequency", f2: "signtheofficialcontractimmediately", f2_raw: "sign the official contract immediately", fu1: "theprocurementdepartment", fu2: "contactthesupplier", pronoun: "it", verb: "can", prep: "to", autofix: {s1: "a bulk purchase", fu1: "the Procurement Department", fu2: "contact the supplier"} }
+            },
+            {
+                id: 14, title: "Scenario 14: Stylus Selection (觸控筆選擇)",
+                para3: "In our latest meeting, we considered the options for writing tools . Could you let us know your decision ? Also, I would request you to test the writing response on the demo units .",
+                suggestion: { display: "digital stylus - convenient + accurate for drawing", chunks: ["digital stylus", "convenient", "accurate for drawing"] },
+                followup: { display: "Design Teacher --> feedback report", chunks: ["Design Teacher", "feedback report"] },
+                correct: { f1: "theoptionsforwritingtools", f1_raw: "the options for writing tools", s1: "adigitalstylus", s2_a: "convenient", s2_b: "accuratefordrawing", f2: "testthewritingresponseonthedemounits", f2_raw: "test the writing response on the demo units", fu1: "thedesignteacher", fu2: "afeedbackreport", pronoun: "it", verb: "is", prep: "for", autofix: {s1: "a digital stylus", fu1: "the Design Teacher", fu2: "a feedback report"} }
+            },
+            {
+                id: 15, title: "Scenario 15: Maintenance Check (定期檢查)",
+                para3: "During the follow-up meeting, we evaluated the plan for routine checks . Please let us know your decision . We would appreciate it if you could schedule regular visits during weekends .",
+                suggestion: { display: "monthly inspection - timely maintenance + fewer glitches", chunks: ["monthly inspection", "timely maintenance", "fewer glitches"] },
+                followup: { display: "Admin Dept --> notify all staff", chunks: ["Admin Dept", "notify all staff"] },
+                correct: { f1: "theplanforroutinechecks", f1_raw: "the plan for routine checks", s1: "amonthlyinspection", s2_a: "timelymaintenance", s2_b: "fewerglitches", f2: "scheduleregularvisitsduringweekends", f2_raw: "schedule regular visits during weekends", fu1: "theadmindepartment", fu2: "notifyallstaff", pronoun: "it", verb: "can provide", prep: "to", autofix: {s1: "a monthly inspection", fu1: "the Admin Department"} }
+            },
+            {
+                id: 16, title: "Scenario 16: Board Portability (移動性白板)",
+                para3: "As discussed yesterday, we reviewed the requirement for moving classroom furniture . Could you confirm your decision ? Furthermore, we request you to arrange storage space for the unused equipment .",
+                suggestion: { display: "portable whiteboards - flexible + perfect for group work", chunks: ["portable whiteboards", "flexible", "perfect for group work"] },
+                followup: { display: "General Office --> clear the storeroom", chunks: ["General Office", "clear the storeroom"] },
+                correct: { f1: "therequirementformovingclassroomfurniture", f1_raw: "the requirement for moving classroom furniture", s1: "portablewhiteboards", s2_a: "flexible", s2_b: "perfectforgroupwork", f2: "arrangestoragespacefortheunusedequipment", f2_raw: "arrange storage space for the unused equipment", fu1: "thegeneraloffice", fu2: "clearthestoreroom", pronoun: "they", verb: "are", prep: "to", autofix: {fu1: "the General Office", fu2: "clear the storeroom"} }
+            },
+            {
+                id: 17, title: "Scenario 17: User Manuals (使用指南)",
+                para3: "We have recently discussed the format of the learning guides . Please let us know your decision . We would be grateful if you could upload the files to the company intranet .",
+                suggestion: { display: "video tutorial - demonstrate complex functions + allow repeated viewing", chunks: ["video tutorial", "demonstrate complex functions", "allow repeated viewing"] },
+                followup: { display: "Support Team --> brief summary", chunks: ["Support Team", "brief summary"] },
+                correct: { f1: "theformatothelearningguides", f1_raw: "the format of the learning guides", s1: "avideotutorial", s2_a: "demonstratecomplexfunctions", s2_b: "allowrepeatedviewing", f2: "uploadthefilestothecompanyintranet", f2_raw: "upload the files to the company intranet", fu1: "thesupportteam", fu2: "abriefsummary", pronoun: "it", verb: "can", prep: "for", autofix: {s1: "a video tutorial", fu1: "the Support Team", fu2: "a brief summary"} }
+            },
+            {
+                id: 18, title: "Scenario 18: Eye Protection (護眼螢幕)",
+                para3: "In our last discussion, we considered the spec for the visual display . Could you let us know your decision ? We request you to evaluate the screen brightness in different lighting .",
+                suggestion: { display: "anti-glare screen - comfortable + safe for students' eyes", chunks: ["anti-glare screen", "comfortable", "safe for students' eyes"] },
+                followup: { display: "Health Committee --> conduct safety check", chunks: ["Health Committee", "conduct safety check"] },
+                correct: { f1: "thespecforthevisualdisplay", f1_raw: "the spec for the visual display", s1: "ananti-glarescreen", s2_a: "comfortable", s2_b: "safeforstudentseyes", f2: "evaluatethescreenbrightnessindifferentlighting", f2_raw: "evaluate the screen brightness in different lighting", fu1: "thehealthcommittee", fu2: "conductasafetycheck", pronoun: "it", verb: "is", prep: "to", autofix: {s1: "an anti-glare screen", fu1: "the Health Committee", fu2: "conduct a safety check"} }
+            },
+            {
+                id: 19, title: "Scenario 19: Interactive System (互動系統)",
+                para3: "During the pilot test, we discussed the need for advanced features . Please confirm your decision soon . We would appreciate it if you could design new learning activities using the software .",
+                suggestion: { display: "smart board system - interactive games + instant feedback", chunks: ["smart board system", "interactive games", "instant feedback"] },
+                followup: { display: "English Dept --> share teaching resources", chunks: ["English Dept", "share teaching resources"] },
+                correct: { f1: "theneedforadvancedfeatures", f1_raw: "the need for advanced features", s1: "asmartboardsystem", s2_a: "interactivegames", s2_b: "instantfeedback", f2: "designnewlearningactivitiesusingthesoftware", f2_raw: "design new learning activities using the software", fu1: "theenglishdepartment", fu2: "sharetheteachingresources", pronoun: "it", verb: "can provide", prep: "to", autofix: {s1: "a smart board system", fu1: "the English Department", fu2: "share the teaching resources"} }
+            },
+            {
+                id: 20, title: "Scenario 20: Supplier Choice (供應商選擇)",
+                para3: "Yesterday, we discussed the origin of the hardware providers . Could you please let us know your decision ? We would be grateful if you could contact the sales representative for a discount .",
+                suggestion: { display: "local suppliers - fast + reliable in communication", chunks: ["local suppliers", "fast", "reliable in communication"] },
+                followup: { display: "Operations Dept --> final vendor list", chunks: ["Operations Dept", "final vendor list"] },
+                correct: { f1: "theoriginofthehardwareproviders", f1_raw: "the origin of the hardware providers", s1: "localsuppliers", s2_a: "fast", s2_b: "reliableincommunication", f2: "contactthesalesrepresentativeforadiscount", f2_raw: "contact the sales representative for a discount", fu1: "theoperationsdepartment", fu2: "thefinalvendorlist", pronoun: "they", verb: "are", prep: "for", autofix: {fu1: "the Operations Department", fu2: "the final vendor list"} }
+            }
+        ];
+
+        let currentQuestion = 0;
+        let activeColor = 'yellow';
+        
+        let draggedItem = null;
+        let selectedItem = null;
+        let hintTimeout = null;
+
+        // State trackers for confetti
+        let dropdownsWereCorrect = false;
+
+        function normalize(str) {
+            return str.replace(/[^\w]/g, '').toLowerCase();
+        }
+
+        function createHighlightableText(text) {
+            const tokens = text.split(/\s+/);
+            return tokens.map((w, index) => `<span class="word-span text-lg font-serif" onclick="toggleHighlight(this)">${w}</span>`).join(' ');
+        }
+
+        function renderQuestion() {
+            const q = questions[currentQuestion];
+            const app = document.getElementById('app');
+            
+            // Reset states for new question
+            draggedItem = null;
+            selectedItem = null;
+            activeColor = 'yellow';
+            dropdownsWereCorrect = false;
+            hideHint(); 
+
+            let html = `
+                <!-- Step 1: Highlighters -->
+                <div class="border-2 border-black bg-white p-4 rounded shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
+                    <h3 class="font-bold text-lg mb-3 uppercase tracking-wide border-b border-gray-300 pb-2"><i class="fas fa-highlighter mr-2"></i>1. Select a Highlighter</h3>
+                    <div class="flex flex-wrap gap-3">
+                        <button onclick="setHighlighter('yellow')" id="btn-hl-yellow" class="hl-btn px-4 py-2 font-bold border-2 border-black rounded transition-transform scale-105 hl-yellow shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
+                            Yellow (重點 1)
+                        </button>
+                        <button onclick="setHighlighter('orange')" id="btn-hl-orange" class="hl-btn px-4 py-2 font-bold border-2 border-black rounded opacity-60 hover:opacity-100 bg-gray-100 text-black">
+                            Orange (建議 Suggestion)
+                        </button>
+                        <button onclick="setHighlighter('blue')" id="btn-hl-blue" class="hl-btn px-4 py-2 font-bold border-2 border-black rounded opacity-60 hover:opacity-100 bg-gray-100 text-black">
+                            Blue (重點 2)
+                        </button>
+                        <button onclick="setHighlighter('green')" id="btn-hl-green" class="hl-btn px-4 py-2 font-bold border-2 border-black rounded opacity-60 hover:opacity-100 bg-gray-100 text-black">
+                            Green (跟進行動 Follow-up)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Exam Paper View -->
+                <div id="exam-paper" class="border-2 border-black bg-white p-5 rounded shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] select-none">
+                    <div class="flex justify-between items-center mb-3 border-b-2 border-black pb-2">
+                        <h3 class="font-bold text-xl uppercase tracking-wider">${q.title}</h3>
+                        <button onclick="clearAll()" class="text-xs font-bold border-2 border-black px-2 py-1 rounded hover:bg-black hover:text-white transition uppercase">Reset Highlights</button>
+                    </div>
+                    
+                    <div class="mb-5">
+                        <p class="text-sm font-bold uppercase mb-2">Paragraph 3: <span class="font-normal text-xs normal-case text-gray-500">(Click word by word)</span></p>
+                        <div class="text-lg leading-loose p-3 border border-gray-300 bg-gray-50 rounded">
+                            ${createHighlightableText(q.para3)}
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <p class="text-sm font-bold uppercase mb-2 text-orange-600">Suggestion Note: <span class="font-normal text-xs normal-case text-gray-500">(Click whole block)</span></p>
+                            <div id="suggestion-note" class="note-block text-lg font-serif p-4 border-2 border-dashed border-gray-400 bg-gray-50 rounded" onclick="handleNoteClick('suggestion')">
+                                ${q.suggestion.display}
+                            </div>
+                        </div>
+                        <div>
+                            <p class="text-sm font-bold uppercase mb-2 text-green-600">Follow-up Note: <span class="font-normal text-xs normal-case text-gray-500">(Click whole block)</span></p>
+                            <div id="followup-note" class="note-block text-lg font-serif p-4 border-2 border-dashed border-gray-400 bg-gray-50 rounded" onclick="handleNoteClick('followup')">
+                                ${q.followup.display}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 2: Item Tray -->
+                <div class="border-2 border-black bg-gray-100 p-4 rounded shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
+                    <h3 class="font-bold text-lg mb-2 uppercase tracking-wide"><i class="fas fa-hand-pointer mr-2"></i>2. Your Highlighted Items</h3>
+                    <div id="tray" class="min-h-[4rem] p-2 border-2 border-dashed border-gray-400 bg-white flex flex-wrap gap-2 rounded items-center" ondragover="handleDragOver.call(this, event)" ondragleave="handleDragLeave.call(this, event)" ondrop="handleDrop.call(this, event)" onclick="handleZoneClick.call(this, event)">
+                        <span class="text-gray-400 font-bold italic w-full text-center pointer-events-none" id="tray-empty-msg">Highlight text above to generate items here...</span>
+                    </div>
+                </div>
+
+                <!-- Step 3: Template -->
+                <div class="border-2 border-black bg-white p-5 rounded shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] relative overflow-hidden">
+                    
+                    <div id="success-banner" class="absolute inset-0 bg-black text-white flex flex-col items-center justify-center z-10">
+                        <i class="fas fa-check-circle text-6xl mb-4 text-white"></i>
+                        <h2 class="text-3xl font-bold uppercase tracking-widest mb-2">Bingo! Success!</h2>
+                        <p class="text-lg mb-6 font-bold">You drafted the perfect email paragraph! (成功完成！)</p>
+                    </div>
+
+                    <h3 class="font-bold text-lg mb-4 uppercase tracking-wide border-b border-gray-300 pb-2"><i class="fas fa-pen-square mr-2"></i>3. Draft Reply</h3>
+                    
+                    <div class="space-y-6 text-lg leading-loose font-serif">
+                        <p>
+                            As for <div class="drop-zone zone-y" data-target="f1" onclick="handleZoneClick.call(this, event)" ondragover="handleDragOver.call(this, event)" ondragleave="handleDragLeave.call(this, event)" ondrop="handleDrop.call(this, event)"></div> , 
+                            we suggest <div class="drop-zone zone-o" data-target="s1" onclick="handleZoneClick.call(this, event)" ondragover="handleDragOver.call(this, event)" ondragleave="handleDragLeave.call(this, event)" ondrop="handleDrop.call(this, event)"></div> 
+                            <br class="hidden xl:block">
+                            since 
+                            <select id="toggle-pronoun" class="draft-toggle" onchange="validateDropdown(this, 'pronoun')" onfocus="showGrammarHint('pronoun')">
+                                <option value="">---</option>
+                                <option value="it">it</option>
+                                <option value="they">they</option>
+                            </select> 
+                            <select id="toggle-verb" class="draft-toggle" onchange="validateDropdown(this, 'verb')" onfocus="showGrammarHint('verb')">
+                                <option value="">---</option>
+                                <option value="is">is</option>
+                                <option value="are">are</option>
+                                <option value="can">can</option>
+                                <option value="can provide">can provide</option>
+                            </select> 
+                            <div class="drop-zone zone-o" data-target="s2_a" onclick="handleZoneClick.call(this, event)" ondragover="handleDragOver.call(this, event)" ondragleave="handleDragLeave.call(this, event)" ondrop="handleDrop.call(this, event)"></div> 
+                            <span class="font-bold mx-2">and</span> 
+                            <div class="drop-zone zone-o" data-target="s2_b" onclick="handleZoneClick.call(this, event)" ondragover="handleDragOver.call(this, event)" ondragleave="handleDragLeave.call(this, event)" ondrop="handleDrop.call(this, event)"></div> .
+                        </p>
+                        
+                        <p>
+                            Also, we understand that you would like us to 
+                            <div class="drop-zone zone-b mt-2 md:mt-0" data-target="f2" onclick="handleZoneClick.call(this, event)" ondragover="handleDragOver.call(this, event)" ondragleave="handleDragLeave.call(this, event)" ondrop="handleDrop.call(this, event)"></div> .
+                        </p>
+                        
+                        <p>
+                            In response to this, I will ask <div class="drop-zone zone-g" data-target="fu1" onclick="handleZoneClick.call(this, event)" ondragover="handleDragOver.call(this, event)" ondragleave="handleDragLeave.call(this, event)" ondrop="handleDrop.call(this, event)"></div> 
+                            <br class="hidden xl:block">
+                            <select id="toggle-prep" class="draft-toggle" onchange="validateDropdown(this, 'prep')" onfocus="showGrammarHint('prep')">
+                                <option value="">---</option>
+                                <option value="to">to</option>
+                                <option value="for">for</option>
+                            </select> 
+                            <div class="drop-zone zone-g" data-target="fu2" onclick="handleZoneClick.call(this, event)" ondragover="handleDragOver.call(this, event)" ondragleave="handleDragLeave.call(this, event)" ondrop="handleDrop.call(this, event)"></div> .
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Bottom Navigation -->
+                <div class="flex justify-between items-center mt-8 border-t-2 border-black pt-4">
+                    <button onclick="prevQ()" class="px-6 py-3 bg-white border-2 border-black hover:bg-gray-200 rounded font-bold uppercase text-base shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] transition-transform active:scale-95 ${currentQuestion === 0 ? 'opacity-30 cursor-not-allowed' : ''}" ${currentQuestion === 0 ? 'disabled' : ''}>
+                        <i class="fas fa-arrow-left mr-2"></i> Previous Scenario
+                    </button>
+                    <button onclick="nextQ()" class="px-6 py-3 bg-black text-white border-2 border-black hover:bg-gray-800 rounded font-bold uppercase text-base shadow-[4px_4px_0px_0px_rgba(0,0,0,0.5)] transition-transform active:scale-95 ${currentQuestion === questions.length - 1 ? 'opacity-30 cursor-not-allowed' : ''}" ${currentQuestion === questions.length - 1 ? 'disabled' : ''}>
+                        Next Scenario <i class="fas fa-arrow-right ml-2"></i>
+                    </button>
+                </div>
+            `;
+            app.innerHTML = html;
+        }
+
+        // --- Visual Effects & Confetti ---
+        function fireConfetti() {
+            confetti({
+                particleCount: 80,
+                spread: 70,
+                origin: { y: 0.6 },
+                colors: ['#fef08a', '#fed7aa', '#bfdbfe', '#bbf7d0', '#000000']
+            });
+        }
+
+        // --- Custom Toast / Hint Logic ---
+        function showHint(color) {
+            const toast = document.getElementById('hint-toast');
+            const content = document.getElementById('hint-content');
+            
+            if (color === 'yellow') {
+                content.className = "bg-yellow-50 border-4 border-yellow-500 p-4 md:p-5 rounded-xl shadow-[6px_6px_0px_0px_rgba(234,179,8,1)] max-w-lg w-full text-left";
+                content.innerHTML = `
+                    <p class="font-bold text-yellow-800 text-lg mb-2"><i class="fas fa-lightbulb mr-2"></i>貼士 (Hint) - 搵「重點 1」</p>
+                    <p class="font-bold text-black">搵下第一、二句入面有無 <strong>「the ______」</strong> 先！👀</p>
+                    <p class="text-sm md:text-base text-gray-700 mt-2 font-bold bg-white p-2 rounded border border-yellow-200">
+                        如果搵唔到，就留意下「discussed」、「choose」、「decide on」呢啲字眼，通常答案就喺佢哋後面㗎啦！
+                    </p>
+                `;
+            } else if (color === 'blue') {
+                content.className = "bg-blue-50 border-4 border-blue-500 p-4 md:p-5 rounded-xl shadow-[6px_6px_0px_0px_rgba(59,130,246,1)] max-w-lg w-full text-left";
+                content.innerHTML = `
+                    <p class="font-bold text-blue-800 text-lg mb-2"><i class="fas fa-lightbulb mr-2"></i>貼士 (Hint) - 搵「重點 2」</p>
+                    <p class="font-bold text-black">第一時間喺第三、四句搵下有無 <strong>「to」</strong> 呢個字先！💡</p>
+                    <p class="text-sm md:text-base text-gray-700 mt-2 font-bold bg-white p-2 rounded border border-blue-200">
+                        如果無「to」，先再搵下「could」、「please」、「would you」呢啲類似嘅字眼。通常人哋要求你做嘅行動，就跟喺後面㗎！
+                    </p>
+                `;
+            }
+
+            toast.classList.remove('opacity-0', 'translate-y-[-20px]', 'pointer-events-none');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(hintTimeout);
+            hintTimeout = setTimeout(() => hideHint(), 6000);
+        }
+
+        function showSuccess(type) {
+            const toast = document.getElementById('hint-toast');
+            const content = document.getElementById('hint-content');
+            
+            content.className = "bg-green-50 border-4 border-green-500 p-4 md:p-5 rounded-xl shadow-[6px_6px_0px_0px_rgba(34,197,94,1)] max-w-lg w-full text-left";
+            
+            if (type === 'word') {
+                content.innerHTML = `
+                    <p class="font-bold text-green-800 text-lg mb-2"><i class="fas fa-check-circle mr-2"></i>Bingo!</p>
+                    <p class="font-bold text-black">搵啱字啦！繼續 highlight 埋其他字，拼成一塊完整嘅方塊啦！</p>
+                `;
+            } else if (type === 'block') {
+                content.innerHTML = `
+                    <p class="font-bold text-green-800 text-lg mb-2"><i class="fas fa-check-circle mr-2"></i>Bingo!</p>
+                    <p class="font-bold text-black">成功解鎖字詞方塊！快啲將佢拉落去下面對應顏色嘅框啦！</p>
+                `;
+            }
+
+            toast.classList.remove('opacity-0', 'translate-y-[-20px]', 'pointer-events-none');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(hintTimeout);
+            hintTimeout = setTimeout(() => hideHint(), 3000);
+        }
+
+        function showGrammarHint(type) {
+            const toast = document.getElementById('hint-toast');
+            const content = document.getElementById('hint-content');
+            
+            content.className = "bg-purple-50 border-4 border-purple-500 p-4 md:p-5 rounded-xl shadow-[6px_6px_0px_0px_rgba(168,85,247,1)] max-w-lg w-full text-left";
+            
+            let msg = "";
+            if (type === 'pronoun') {
+                msg = `<p class="font-bold text-purple-800 text-lg mb-2"><i class="fas fa-question-circle mr-2"></i>文法貼士 (Grammar Hint)</p>
+                       <p class="font-bold text-black">諗下你個 Suggestion (橙色格) 係單數定眾數？<br><br>💡 單數用 <strong>it</strong><br>💡 眾數 (有加 -s) 用 <strong>they</strong></p>`;
+            } else if (type === 'verb') {
+                msg = `<p class="font-bold text-purple-800 text-lg mb-2"><i class="fas fa-question-circle mr-2"></i>文法貼士 (Grammar Hint)</p>
+                       <p class="font-bold text-black">揀邊個動詞？睇下後面跟咩字啦：<br><br>💡 <strong>are / is</strong>：後面跟形容詞 (Adjective) (例如: practical, durable)<br>💡 <strong>can</strong>：後面跟動作 (Verb) (例如: avoid disturbance)<br>💡 <strong>can provide</strong>：後面跟名詞 (Noun Phrase) (例如: a long lifespan)</p>`;
+            } else if (type === 'prep') {
+                msg = `<p class="font-bold text-purple-800 text-lg mb-2"><i class="fas fa-question-circle mr-2"></i>文法貼士 (Grammar Hint)</p>
+                       <p class="font-bold text-black">睇下後面跟咩字：<br><br>💡 <strong>to</strong> + 動作 (Verb) e.g., to confirm<br>💡 <strong>for</strong> + 名詞 (Noun) e.g., for a report</p>`;
+            }
+            
+            content.innerHTML = msg;
+            toast.classList.remove('opacity-0', 'translate-y-[-20px]', 'pointer-events-none');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(hintTimeout);
+            hintTimeout = setTimeout(() => hideHint(), 6000);
+        }
+
+        function showWrongDropdown() {
+            const toast = document.getElementById('hint-toast');
+            const content = document.getElementById('hint-content');
+            
+            content.className = "bg-red-50 border-4 border-red-500 p-4 md:p-5 rounded-xl shadow-[6px_6px_0px_0px_rgba(239,68,68,1)] max-w-lg w-full text-left";
+            content.innerHTML = `
+                <p class="font-bold text-red-800 text-lg mb-2"><i class="fas fa-exclamation-triangle mr-2"></i>哎呀！(Oops!)</p>
+                <p class="font-bold text-black">You may need to re-read your answer again!<br>試下再讀清楚個句子啦，揀過另一個答案！</p>
+            `;
+            
+            toast.classList.remove('opacity-0', 'translate-y-[-20px]', 'pointer-events-none');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(hintTimeout);
+            hintTimeout = setTimeout(() => hideHint(), 4000);
+        }
+
+        function showAutoCorrectToast(original, fixed) {
+            const toast = document.getElementById('hint-toast');
+            const content = document.getElementById('hint-content');
+            
+            content.className = "bg-blue-50 border-4 border-blue-500 p-4 md:p-5 rounded-xl shadow-[6px_6px_0px_0px_rgba(59,130,246,1)] max-w-lg w-full text-left";
+            content.innerHTML = `
+                <p class="font-bold text-blue-800 text-lg mb-2"><i class="fas fa-magic mr-2"></i>格式自動修正 (Auto-fixed!)</p>
+                <p class="font-bold text-black">正式電郵要加返冠詞 (a/an/the)、連接詞 (and) 或者用全寫㗎！<br>「${original}」已經幫你自動轉做 <strong>${fixed}</strong> 啦！✨</p>
+            `;
+            
+            toast.classList.remove('opacity-0', 'translate-y-[-20px]', 'pointer-events-none');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(hintTimeout);
+            hintTimeout = setTimeout(() => hideHint(), 5000);
+        }
+
+        function hideHint() {
+            const toast = document.getElementById('hint-toast');
+            toast.classList.remove('opacity-100', 'translate-y-0');
+            toast.classList.add('opacity-0', 'translate-y-[-20px]', 'pointer-events-none');
+        }
+
+        function flashErrorAnimation(el) {
+            el.classList.add('error-shake');
+            setTimeout(() => {
+                el.classList.remove('error-shake');
+            }, 300);
+        }
+
+        // --- Dropdown Validation ---
+        function validateDropdown(selectEl, type) {
+            const q = questions[currentQuestion];
+            const expected = q.correct[type];
+            if (selectEl.value === "") {
+                checkWinCondition();
+                return;
+            }
+            if (selectEl.value !== expected) {
+                showWrongDropdown();
+                selectEl.value = "";
+                selectEl.classList.add('error-shake');
+                setTimeout(() => selectEl.classList.remove('error-shake'), 300);
+            }
+            checkWinCondition();
+        }
+
+        // --- Highlighter Selection ---
+        function setHighlighter(color) {
+            activeColor = color;
+            document.querySelectorAll('.hl-btn').forEach(btn => {
+                btn.className = 'hl-btn px-4 py-2 font-bold border-2 border-black rounded opacity-60 hover:opacity-100 bg-gray-100 text-black';
+            });
+            const activeBtn = document.getElementById(`btn-hl-${color}`);
+            activeBtn.className = `hl-btn px-4 py-2 font-bold border-2 border-black rounded transition-transform scale-105 hl-${color} shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]`;
+            hideHint();
+        }
+
+        // --- Text Interaction (Yellow / Blue) with Error Prevention ---
+        function toggleHighlight(el) {
+            if (activeColor !== 'yellow' && activeColor !== 'blue') return;
+
+            const q = questions[currentQuestion];
+            const clickedWord = normalize(el.innerText);
+            
+            if (el.dataset.color === activeColor) {
+                if(selectedItem) { selectedItem.classList.remove('pill-selected'); selectedItem = null; }
+                delete el.dataset.color;
+                el.classList.remove(`hl-${activeColor}`);
+                syncDraggables();
+                return;
+            }
+
+            // Error Prevention
+            if (clickedWord) {
+                let targetKey = activeColor === 'yellow' ? 'f1_raw' : 'f2_raw';
+                const validWords = q.correct[targetKey].split(/\s+/).map(normalize).filter(w => w);
+                
+                if (!validWords.includes(clickedWord)) {
+                    flashErrorAnimation(el);
+                    showHint(activeColor);
+                    return; 
+                }
+            }
+
+            if(selectedItem) {
+                selectedItem.classList.remove('pill-selected');
+                selectedItem = null;
+            }
+
+            el.classList.remove('hl-yellow', 'hl-orange', 'hl-blue', 'hl-green');
+            el.dataset.color = activeColor;
+            el.classList.add(`hl-${activeColor}`);
+            
+            showSuccess('word'); 
+            syncDraggables();
+        }
+
+        // --- Note Blocks Interaction (Orange / Green) ---
+        function handleNoteClick(type) {
+            const q = questions[currentQuestion];
+            const el = document.getElementById(`${type}-note`);
+
+            if (type === 'suggestion') {
+                if (activeColor !== 'orange') { flashErrorAnimation(el); return; }
+                if (el.classList.contains('hl-orange')) return; 
+                el.classList.add('hl-orange');
+                showSuccess('block');
+                fireConfetti(); // Confetti for block unlock!
+                generatePills('orange', q.suggestion.chunks);
+            } 
+            else if (type === 'followup') {
+                if (activeColor !== 'green') { flashErrorAnimation(el); return; }
+                if (el.classList.contains('hl-green')) return; 
+                el.classList.add('hl-green');
+                showSuccess('block');
+                fireConfetti(); // Confetti for block unlock!
+                generatePills('green', q.followup.chunks);
+            }
+        }
+
+        function generatePills(color, chunks) {
+            chunks.forEach((text, i) => {
+                const id = `note-${color}-${i}`;
+                if (!document.querySelector(`.draggable-pill[data-id="${id}"]`)) {
+                    createPill(id, color, text);
+                }
+            });
+            updateTrayEmptyMsg();
+        }
+
+        // --- Core Logic: Sync Highlights to Draggable Pills ---
+        function syncDraggables() {
+            const spans = document.querySelectorAll('#exam-paper .word-span');
+            const q = questions[currentQuestion];
+            const currentBlocks = [];
+            let currentBlock = null;
+
+            spans.forEach((span, index) => {
+                const color = span.dataset.color;
+                if (color === 'yellow' || color === 'blue') {
+                    if (currentBlock && currentBlock.color === color) {
+                        currentBlock.text += ' ' + span.innerText;
+                        currentBlock.end = index;
+                    } else {
+                        if (currentBlock) currentBlocks.push(currentBlock);
+                        currentBlock = { color: color, text: span.innerText, start: index, end: index };
+                    }
+                } else {
+                    if (currentBlock) currentBlocks.push(currentBlock);
+                    currentBlock = null;
+                }
+            });
+            if (currentBlock) currentBlocks.push(currentBlock);
+
+            const allPills = document.querySelectorAll('.draggable-pill');
+
+            allPills.forEach(pill => {
+                if (pill.dataset.color === 'yellow' || pill.dataset.color === 'blue') {
+                    const id = pill.dataset.id;
+                    const matches = currentBlocks.find(b => `para-${b.color}-${b.start}-${b.end}` === id);
+                    if (!matches || matches.text !== pill.innerText) {
+                        pill.remove();
+                        if(selectedItem === pill) selectedItem = null;
+                    }
+                }
+            });
+
+            currentBlocks.forEach(b => {
+                const id = `para-${b.color}-${b.start}-${b.end}`;
+                const existing = document.querySelector(`.draggable-pill[data-id="${id}"]`);
+                if (!existing) {
+                    createPill(id, b.color, b.text);
+                    
+                    // Check if they successfully created the full lexical chunk!
+                    let normText = normalize(b.text);
+                    if ((b.color === 'yellow' && normText === q.correct.f1) || 
+                        (b.color === 'blue' && normText === q.correct.f2)) {
+                        fireConfetti(); // Boom! Full chunk complete.
+                        showSuccess('block'); // Repurpose block success msg
+                    }
+                }
+            });
+
+            updateTrayEmptyMsg();
+            checkWinCondition();
+        }
+
+        function createPill(id, color, text) {
+            const tray = document.getElementById('tray');
+            const pill = document.createElement('div');
+            pill.className = `draggable-pill hl-${color} px-3 py-1 m-1 border-2 border-black rounded shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] select-none font-bold text-base whitespace-nowrap`;
+            pill.draggable = true;
+            pill.dataset.id = id;
+            pill.dataset.color = color;
+            pill.innerText = text;
+            
+            pill.addEventListener('dragstart', handleDragStart);
+            pill.addEventListener('dragend', handleDragEnd);
+            pill.addEventListener('click', handlePillClick);
+
+            tray.appendChild(pill);
+        }
+
+        function updateTrayEmptyMsg() {
+            const emptyMsg = document.getElementById('tray-empty-msg');
+            if(document.querySelectorAll('.draggable-pill').length > 0) {
+                emptyMsg.style.display = 'none';
+            } else {
+                emptyMsg.style.display = 'block';
+            }
+        }
+
+        function clearAll() {
+            renderQuestion(); 
+        }
+
+        // --- Abbreviation Checker Logic ---
+        function applyAutoFixes(pill, targetKey) {
+            const q = questions[currentQuestion];
+            if (q.correct.autofix && q.correct.autofix[targetKey]) {
+                let originalText = pill.innerText;
+                let fixedText = q.correct.autofix[targetKey];
+                if (originalText !== fixedText) {
+                    pill.innerText = fixedText;
+                    showAutoCorrectToast(originalText, fixedText);
+                }
+            }
+        }
+
+        // --- Drag and Drop Handlers ---
+        function handleDragStart(e) {
+            draggedItem = this;
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', this.innerText);
+            setTimeout(() => this.classList.add('opacity-0'), 0);
+            
+            if(selectedItem) {
+                selectedItem.classList.remove('pill-selected');
+                selectedItem = null;
+            }
+        }
+
+        function handleDragEnd(e) {
+            this.classList.remove('opacity-0');
+            draggedItem = null;
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            if(this.classList.contains('drop-zone')) {
+                this.classList.add('drop-zone-active');
+            }
+        }
+
+        function handleDragLeave(e) {
+            if(this.classList.contains('drop-zone')) {
+                this.classList.remove('drop-zone-active');
+            }
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            this.classList.remove('drop-zone-active');
+            if (draggedItem) {
+                if (this.classList.contains('drop-zone')) {
+                    if (this.children.length > 0) document.getElementById('tray').appendChild(this.children[0]);
+                    this.appendChild(draggedItem);
+                    applyAutoFixes(draggedItem, this.dataset.target); // Auto-fix
+                } else if (this.id === 'tray') {
+                    this.appendChild(draggedItem);
+                }
+                checkWinCondition();
+            }
+        }
+
+        // --- Click-to-Move Handlers ---
+        function handlePillClick(e) {
+            e.stopPropagation(); 
+            if (selectedItem) selectedItem.classList.remove('pill-selected');
+            if (selectedItem === this) {
+                selectedItem = null;
+                return;
+            }
+            selectedItem = this;
+            this.classList.add('pill-selected');
+        }
+
+        function handleZoneClick(e) {
+            if (selectedItem) {
+                if (this.classList.contains('drop-zone')) {
+                    if (this.children.length > 0 && this.children[0] !== selectedItem) {
+                        document.getElementById('tray').appendChild(this.children[0]);
+                    }
+                    this.appendChild(selectedItem);
+                    applyAutoFixes(selectedItem, this.dataset.target); // Auto-fix
+                } else if (this.id === 'tray') {
+                    this.appendChild(selectedItem);
+                }
+                selectedItem.classList.remove('pill-selected');
+                selectedItem = null;
+                checkWinCondition();
+            } else if (this.classList.contains('drop-zone') && this.children.length > 0) {
+                document.getElementById('tray').appendChild(this.children[0]);
+                checkWinCondition();
+            }
+        }
+
+        // --- Validation Logic ---
+        function checkWinCondition() {
+            const q = questions[currentQuestion];
+            const zones = document.querySelectorAll('.drop-zone');
+            
+            let allCorrect = true;
+
+            // 1. Check Zones
+            zones.forEach(zone => {
+                const targetKey = zone.dataset.target;
+                const expectedNormalized = q.correct[targetKey];
+                
+                if (zone.children.length === 0) {
+                    allCorrect = false;
+                } else {
+                    const pillText = zone.children[0].innerText;
+                    if (normalize(pillText) !== expectedNormalized) {
+                        allCorrect = false;
+                    }
+                }
+            });
+
+            // 2. Check Toggles
+            let dropDownsAreCurrentlyCorrect = true;
+            if (document.getElementById('toggle-pronoun').value !== q.correct.pronoun) dropDownsAreCurrentlyCorrect = false;
+            if (document.getElementById('toggle-verb').value !== q.correct.verb) dropDownsAreCurrentlyCorrect = false;
+            if (document.getElementById('toggle-prep').value !== q.correct.prep) dropDownsAreCurrentlyCorrect = false;
+
+            // Dropdown Confetti Trigger (transition from incorrect -> correct)
+            if (dropDownsAreCurrentlyCorrect && !dropdownsWereCorrect) {
+                fireConfetti();
+                dropdownsWereCorrect = true;
+            } else if (!dropDownsAreCurrentlyCorrect) {
+                dropdownsWereCorrect = false; 
+            }
+
+            if (!dropDownsAreCurrentlyCorrect) {
+                allCorrect = false;
+            }
+
+            if (allCorrect) {
+                document.getElementById('success-banner').style.display = 'flex';
+                fireConfetti(); // Massive confetti for finishing the whole thing
+                hideHint();
+            } else {
+                document.getElementById('success-banner').style.display = 'none';
+            }
+        }
+
+        function nextQ() {
+            if (currentQuestion < questions.length - 1) {
+                currentQuestion++;
+                renderQuestion();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        function prevQ() {
+            if (currentQuestion > 0) {
+                currentQuestion--;
+                renderQuestion();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        // Initialize
+        window.onload = renderQuestion;
+    </script>
+</body>
+</html>
